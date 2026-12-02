@@ -14,9 +14,17 @@ if [ ! -f flake.nix ] || [ ! -f ym_info.json ] || [ ! -f package.nix ]; then
 fi
 
 version="$1"
+if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+  echo "Invalid version: $version" >&2
+  exit 2
+fi
+
 deb_name="Yandex_Music_amd64_${version}.deb"
 deb_link="https://desktop.app.music.yandex.net/stable/${deb_name}"
 deb_hash="$(nix store prefetch-file --json "$deb_link" | jq -r '.hash')"
+
+tmp_info="$(mktemp ym_info.json.XXXXXX)"
+trap 'rm -f "$tmp_info"' EXIT
 
 jq -n \
   --arg version "$version" \
@@ -28,6 +36,7 @@ jq -n \
     deb_name: $deb_name,
     deb_link: $deb_link,
     deb_hash: $deb_hash
-  }' > ym_info.json
+  }' > "$tmp_info"
+mv "$tmp_info" ym_info.json
 
-nixfmt package.nix default.nix flake.nix
+nixfmt package.nix default.nix flake.nix nix/checks.nix nix/update-app.nix

@@ -21,8 +21,9 @@ Linux Debian package.
 2. `fetchurl` downloads the official `.deb`.
 3. The derivation extracts `data.tar.xz` from the Debian archive.
 4. The package copies upstream `opt/` and `usr/share/` into `$out`.
-5. The desktop file is patched to run `yandex-music`.
-6. `makeWrapper` exposes `$out/bin/yandex-music`.
+5. `autoPatchelfHook` patches bundled executables and libraries against Nix store dependencies.
+6. The desktop file is patched to run `yandex-music`.
+7. `makeWrapper` exposes `$out/bin/yandex-music` with Wayland/Ozone support when `NIXOS_OZONE_WL` is set.
 
 The package does not repack the Windows installer and does not use an archived
 third-party repository.
@@ -36,6 +37,7 @@ third-party repository.
 - `apps.x86_64-linux.yandex-music`
 - `apps.x86_64-linux.update`
 - `checks.x86_64-linux.package-structure`
+- `checks.x86_64-linux.runtime-linkage`
 - `checks.x86_64-linux.update-script`
 - `overlays.default`
 - `homeManagerModules.default`

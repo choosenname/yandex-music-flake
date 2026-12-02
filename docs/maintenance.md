@@ -14,14 +14,12 @@ The update app:
 2. Runs `nix store prefetch-file --json` to fetch the `.deb` and calculate its
    Nix hash.
 3. Rewrites `ym_info.json`.
-4. Formats `package.nix`, `default.nix`, and `flake.nix`.
+4. Formats the Nix files (`package.nix`, `default.nix`, `flake.nix`, `nix/checks.nix`, and `nix/update-app.nix`).
 
-After updating, verify the package:
+After updating, verify the package and release scripts:
 
 ```bash
-nix build .#yandex-music --no-link
-nix build .#checks.x86_64-linux.update-script --no-link
-nix flake check --no-build
+make check
 ```
 
 If another flake uses this repository through a local `path:` input, refresh
@@ -29,14 +27,16 @@ that consumer's lock file after the package build passes.
 
 ## Tests
 
-The tests are flake checks in `nix/checks.nix`.
+The tests are flake checks in `nix/checks.nix` plus `.github/scripts/test-release.sh`, all invoked by `make check`.
+
+`runtime-linkage` verifies that bundled executables and shared libraries resolve only against `/nix/store`, the `.desktop` entry points to `yandex-music`, and the wrapper runs cleanly under `ELECTRON_RUN_AS_NODE=1`.
 
 `package-structure` checks that the project still packages the official `.deb`
 and exposes the expected flake wiring.
 
 `update-script` tests the update script without network access by mocking
-`nix store prefetch-file`. It verifies usage errors, root-directory validation,
-generated `ym_info.json`, and the `nixfmt` invocation.
+`nix store prefetch-file`. It verifies usage errors, version validation,
+root-directory validation, generated `ym_info.json`, and the `nixfmt` invocation.
 
 ## Common Failure Modes
 

@@ -38,7 +38,7 @@
 let
   ymInfo = builtins.fromJSON (builtins.readFile ./ym_info.json);
 in
-stdenvNoCC.mkDerivation rec {
+stdenvNoCC.mkDerivation {
   pname = "yandex-music";
   version = ymInfo.version;
 
@@ -107,7 +107,8 @@ stdenvNoCC.mkDerivation rec {
       --replace-fail 'Exec="/opt/Яндекс Музыка/yandexmusic" %U' 'Exec=yandex-music %U'
 
     mkdir -p "$out/bin"
-    makeWrapper "$out/opt/Яндекс Музыка/yandexmusic" "$out/bin/yandex-music"
+    makeWrapper "$out/opt/Яндекс Музыка/yandexmusic" "$out/bin/yandex-music" \
+      --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations --enable-wayland-ime=true}}"
     runHook postInstall
   '';
 
@@ -116,7 +117,8 @@ stdenvNoCC.mkDerivation rec {
     homepage = "https://music.yandex.ru/";
     downloadPage = "https://music.yandex.ru/download/";
     license = lib.licenses.unfree;
+    sourceProvenance = with lib.sourceTypes; [ binaryNativeCode ];
     mainProgram = "yandex-music";
-    platforms = lib.platforms.linux;
+    platforms = [ "x86_64-linux" ];
   };
 }

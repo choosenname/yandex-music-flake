@@ -17,12 +17,12 @@
     pkgs.runCommand "yandex-music-runtime-linkage" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
       set -euo pipefail
       dir="${package}/opt/Яндекс Музыка"
-      for name in yandexmusic chrome_crashpad_handler chrome-sandbox; do
-        binary="$dir/$name"
-        loader="$(patchelf --print-interpreter "$binary")"
-        case "$loader" in /nix/store/*) ;; *) exit 1 ;; esac
-      done
-      for binary in "$dir/yandexmusic" "$dir/chrome_crashpad_handler" "$dir/chrome-sandbox" "$dir"/*.so*; do
+      test -x "${package}/bin/yandex-music"
+      grep -Fxq 'Exec=yandex-music %U' "${package}/share/applications/yandexmusic.desktop"
+
+      check_rpath() {
+        local binary="$1"
+        local rpath
         rpath="$(patchelf --print-rpath "$binary")"
         if [ -n "$rpath" ]; then
           printf '%s\n' "$rpath" | tr ':' '\n' | while IFS= read -r path; do
@@ -30,8 +30,26 @@
             case "$(realpath -m -- "$path")" in /nix/store/*) ;; *) exit 1 ;; esac
           done
         fi
+      }
+
+      check_linkage() {
+        local loader="$1"
+        local binary="$2"
         env -i "$loader" --list "$binary" > linkage
         awk '($2 == "=>" && $3 !~ "^/nix/store/") || ($1 ~ "^/" && $1 !~ "^/nix/store/") { print; bad = 1 } END { exit bad }' linkage
+      }
+
+      app_loader="$(patchelf --print-interpreter "$dir/yandexmusic")"
+      for name in yandexmusic chrome_crashpad_handler chrome-sandbox; do
+        binary="$dir/$name"
+        loader="$(patchelf --print-interpreter "$binary")"
+        case "$loader" in /nix/store/*) ;; *) exit 1 ;; esac
+        check_rpath "$binary"
+        check_linkage "$loader" "$binary"
+      done
+      for binary in "$dir"/*.so*; do
+        check_rpath "$binary"
+        check_linkage "$app_loader" "$binary"
       done
       env -i HOME="$TMPDIR" ELECTRON_RUN_AS_NODE=1 "${package}/bin/yandex-music" \
         -e 'console.log("runtime-ok")' | grep -q '^runtime-ok$'
@@ -74,11 +92,21 @@
     grep -q 'Run this from the yandex-music-flake project root.' wrong-dir.err
 
     project_dir="$(mktemp -d)"
+    mkdir -p "$project_dir/nix"
     cp ${packageFile} "$project_dir/package.nix"
     cp ${defaultFile} "$project_dir/default.nix"
     cp ${flakeFile} "$project_dir/flake.nix"
     cp ${ymInfoFile} "$project_dir/ym_info.json"
-    chmod u+w "$project_dir/ym_info.json" "$project_dir/package.nix" "$project_dir/default.nix" "$project_dir/flake.nix"
+    cp ${./checks.nix} "$project_dir/nix/checks.nix"
+    cp ${./update-app.nix} "$project_dir/nix/update-app.nix"
+    chmod u+w "$project_dir/ym_info.json" "$project_dir/package.nix" "$project_dir/default.nix" "$project_dir/flake.nix" "$project_dir/nix/checks.nix" "$project_dir/nix/update-app.nix"
+
+    set +e
+    (cd "$project_dir" && ${bash}/bin/bash "$script" not-a-version) 2>bad-ver.err
+    status=$?
+    set -e
+    test "$status" -eq 2
+    grep -q 'Invalid version' bad-ver.err
 
     mock_bin="$(mktemp -d)"
     cat > "$mock_bin/nix" <<'EOF'
@@ -117,7 +145,7 @@
       "$project_dir/ym_info.json"
 
     grep -q 'Yandex_Music_amd64_6.7.8.deb' "$TMPDIR/prefetched-url"
-    grep -q 'package.nix default.nix flake.nix' "$TMPDIR/nixfmt-args"
+    grep -q 'package.nix default.nix flake.nix nix/checks.nix nix/update-app.nix' "$TMPDIR/nixfmt-args"
 
     touch "$out"
   '';
