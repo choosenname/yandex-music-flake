@@ -21,7 +21,13 @@ fi
 
 deb_name="Yandex_Music_amd64_${version}.deb"
 deb_link="https://desktop.app.music.yandex.net/stable/${deb_name}"
-deb_hash="$(nix store prefetch-file --json "$deb_link" | jq -r '.hash')"
+if ! deb_hash="$(
+  nix store prefetch-file --json "$deb_link" |
+    jq -ers 'select(length == 1) | .[0].hash | strings | select(test("\\Asha256-[A-Za-z0-9+/]{43}=\\z"))'
+)"; then
+  echo "Failed to fetch a valid SHA-256 hash for $deb_link" >&2
+  exit 1
+fi
 
 tmp_info="$(mktemp ym_info.json.XXXXXX)"
 trap 'rm -f "$tmp_info"' EXIT
@@ -38,5 +44,3 @@ jq -n \
     deb_hash: $deb_hash
   }' > "$tmp_info"
 mv "$tmp_info" ym_info.json
-
-nixfmt package.nix default.nix flake.nix nix/checks.nix nix/update-app.nix

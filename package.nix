@@ -33,6 +33,7 @@
   libpulseaudio,
   pipewire,
   speechd-minimal,
+  xdg-utils,
 }:
 
 let
@@ -79,13 +80,15 @@ stdenvNoCC.mkDerivation {
   ];
 
   runtimeDependencies = [
-    libGL
     libnotify
     libsecret
     libpulseaudio
     pipewire
     speechd-minimal
   ];
+
+  # ANGLE loads native EGL from libGLESv2.so, not from the executable's RUNPATH.
+  appendRunpaths = [ "${lib.getLib libGL}/lib" ];
 
   passthru.updateScript = ./scripts/update-yandex-music.sh;
 
@@ -104,11 +107,14 @@ stdenvNoCC.mkDerivation {
     cp -r ./usr/share/. "$out/share/"
 
     substituteInPlace "$out/share/applications/yandexmusic.desktop" \
-      --replace-fail 'Exec="/opt/Яндекс Музыка/yandexmusic" %U' 'Exec=yandex-music %U'
+      --replace-fail 'Exec="/opt/Яндекс Музыка/yandexmusic" %U' 'Exec=yandex-music %U' \
+      --replace-fail 'StartupWMClass=Яндекс Музыка' 'StartupWMClass=YandexMusic' \
+      --replace-fail 'Categories=Audio;' 'Categories=AudioVideo;Audio;'
 
     mkdir -p "$out/bin"
     makeWrapper "$out/opt/Яндекс Музыка/yandexmusic" "$out/bin/yandex-music" \
-      --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations --enable-wayland-ime=true}}"
+      --suffix PATH : "${lib.makeBinPath [ xdg-utils ]}" \
+      --add-flags "\''${NIXOS_OZONE_WL:+\''${WAYLAND_DISPLAY:+--enable-features=WaylandWindowDecorations --enable-wayland-ime=true}}"
     runHook postInstall
   '';
 

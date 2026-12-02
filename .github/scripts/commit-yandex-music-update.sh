@@ -26,17 +26,17 @@ if [[ "$mode" == retry ]]; then
 fi
 [[ "$mode" == update ]] || { echo "Invalid mode" >&2; exit 1; }
 [[ "$(jq -r .version ym_info.json)" == "$version" ]] || { echo "Packaged version mismatch" >&2; exit 1; }
-if ! git diff --quiet || ! git diff --cached --quiet; then
+if ! git diff --quiet HEAD -- ym_info.json; then
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-  git add ym_info.json package.nix default.nix flake.nix
-  git commit -m "Update Yandex Music to $version"
+  git commit --only -m "Update Yandex Music to $version" -- ym_info.json
 fi
 commit="$(git rev-parse HEAD)"
 make check
-[[ "$(git rev-parse HEAD)" == "$commit" ]] && git diff --quiet && git diff --cached --quiet || {
-  echo "Checked commit changed during build" >&2; exit 1;
-}
+if [[ "$(git rev-parse HEAD)" != "$commit" ]] || ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "Checked commit changed during build" >&2
+  exit 1
+fi
 # Never reuse a tag for an update, even when it is an ancestor.
 git -c tag.gpgSign=false tag "$tag" "$commit"
 git push --atomic origin "$commit:refs/heads/master" "refs/tags/$tag:refs/tags/$tag"

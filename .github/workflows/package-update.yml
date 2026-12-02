@@ -29,7 +29,9 @@ jobs:
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/commit-yandex-music-update.sh retry "$(jq -r .version ym_info.json)"
+        run: |
+          current="$(jq -er .version ym_info.json)"
+          .github/scripts/commit-yandex-music-update.sh retry "$current"
 
       - name: Publish current release
         if: steps.current.outputs.tag != ''
@@ -49,13 +51,13 @@ jobs:
         env:
           REQUESTED: ${{ inputs.version }}
           LATEST: ${{ steps.latest.outputs.latest-version }}
+          TAG_EXISTS: ${{ steps.current.outputs.tag_exists }}
         run: |
           version="${REQUESTED:-$LATEST}"
           [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "Invalid version" >&2; exit 1; }
+          current="$(jq -er .version ym_info.json)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [[ "$version" != "$(jq -r .version ym_info.json)" ]]; then
-            echo "update=true" >> "$GITHUB_OUTPUT"
-          elif [[ -n "$REQUESTED" && "${{ steps.current.outputs.tag_exists }}" != true ]]; then
+          if [[ "$version" != "$current" || ( -n "$REQUESTED" && "$TAG_EXISTS" != true ) ]]; then
             echo "update=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -63,8 +65,7 @@ jobs:
         if: steps.version.outputs.update == 'true'
         uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
+          enable_kvm: false
 
       - name: Update package metadata
         if: steps.version.outputs.update == 'true'

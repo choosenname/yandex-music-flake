@@ -10,7 +10,7 @@ git config user.name test
 git config user.email test@example.com
 git remote add origin "$tmp/remote.git"
 printf '{"version":"1.0"}\n' > ym_info.json
-touch package.nix default.nix flake.nix
+touch unrelated
 git add . && git commit -qm initial && git push -q origin master
 mkdir "$tmp/bin"
 printf '#!/bin/sh\ngit rev-parse HEAD > "$CHECKED_SHA"\nexit "${CHECK_EXIT:-0}"\n' > "$tmp/bin/make"
@@ -49,4 +49,27 @@ old="$(git --git-dir="$tmp/remote.git" rev-parse master)"
 if "$script" update 3.0; then echo 'tag conflict was ignored' >&2; exit 1; fi
 [[ "$(git --git-dir="$tmp/remote.git" rev-parse master)" == "$old" ]]
 [[ "$(git --git-dir="$tmp/remote.git" rev-parse v3.0)" == "$old" ]]
+
+printf '{"version":"4.0"}\n' > ym_info.json
+echo changed > unrelated
+git add unrelated
+if "$script" update 4.0; then echo 'unrelated staged change was ignored' >&2; exit 1; fi
+[[ "$(git diff --cached --name-only)" == unrelated ]]
+[[ "$(git --git-dir="$tmp/remote.git" rev-parse master)" == "$old" ]]
+if git show-ref --verify --quiet refs/tags/v4.0; then echo 'dirty check created a tag' >&2; exit 1; fi
+
+cat > "$tmp/bin/curl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$MANIFEST"
+exit "${CURL_EXIT:-0}"
+EOF
+chmod +x "$tmp/bin/curl"
+resolve="$root/.github/scripts/resolve-yandex-music-version.sh"
+: > "$GITHUB_OUTPUT"
+MANIFEST=$'version: 3.2.1\nfiles:\n  - url: package.deb' "$resolve"
+printf 'latest-version=3.2.1\n' | cmp -s - "$GITHUB_OUTPUT"
+: > "$GITHUB_OUTPUT"
+if MANIFEST='version: invalid' "$resolve"; then echo 'invalid upstream version was accepted' >&2; exit 1; fi
+if MANIFEST='version: 3.2.1' CURL_EXIT=1 "$resolve"; then echo 'fetch failure was ignored' >&2; exit 1; fi
+[[ ! -s "$GITHUB_OUTPUT" ]]
 echo 'release checks passed'

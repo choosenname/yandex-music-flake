@@ -17,17 +17,18 @@ Detailed docs:
 
 ## Updating
 
-Update to a specific Yandex Music version:
+From the repository root, update to a published Yandex Music version:
 
 ```bash
-nix run .#update -- 5.96.0
+make update VERSION=5.130.1
 ```
 
-The update app updates `ym_info.json` with the official `.deb` URL and Nix
-hash, then formats the Nix files. After updating, verify the package:
+Substitute another published numeric dotted version as needed. The update
+app validates the version, fetches the official `.deb` and atomically replaces
+`ym_info.json` with its URL and Nix SHA-256 hash. After updating, run the checks:
 
 ```bash
-nix build .#yandex-music --no-link
+make check
 ```
 
 The update app is built with `writeShellApplication`, so it does not require Nix
@@ -44,3 +45,6 @@ The flake also exposes:
 - `apps.x86_64-linux.update`
 - `overlays.default`
 - `homeManagerModules.default`
+
+The Home Manager module installs the same default package output. The package
+is unfree.

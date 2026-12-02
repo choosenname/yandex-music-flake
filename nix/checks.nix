@@ -13,12 +13,23 @@
   runtime-linkage =
     let
       package = pkgs.callPackage ../package.nix { };
+      nativeBuildInputs = [
+        pkgs.desktop-file-utils
+        pkgs.patchelf
+      ];
     in
-    pkgs.runCommand "yandex-music-runtime-linkage" { nativeBuildInputs = [ pkgs.patchelf ]; } ''
+    pkgs.runCommand "yandex-music-runtime-linkage" { inherit nativeBuildInputs; } ''
       set -euo pipefail
       dir="${package}/opt/Яндекс Музыка"
+      desktop="${package}/share/applications/yandexmusic.desktop"
       test -x "${package}/bin/yandex-music"
-      grep -Fxq 'Exec=yandex-music %U' "${package}/share/applications/yandexmusic.desktop"
+      test -x "$dir/chrome-sandbox"
+      test ! -u "$dir/chrome-sandbox"
+      desktop-file-validate "$desktop"
+      grep -Fxq 'Exec=yandex-music %U' "$desktop"
+      grep -Fxq 'StartupWMClass=YandexMusic' "$desktop"
+      grep -Fxq 'Icon=yandexmusic' "$desktop"
+      test -s "${package}/share/icons/hicolor/256x256/apps/yandexmusic.png"
 
       check_rpath() {
         local binary="$1"
@@ -51,8 +62,34 @@
         check_rpath "$binary"
         check_linkage "$app_loader" "$binary"
       done
-      env -i HOME="$TMPDIR" ELECTRON_RUN_AS_NODE=1 "${package}/bin/yandex-music" \
-        -e 'console.log("runtime-ok")' | grep -q '^runtime-ok$'
+
+      check_runtime_library() {
+        local binary="$1" soname="$2" path
+        local -a paths
+        IFS=: read -r -a paths <<< "$(patchelf --print-rpath "$binary")"
+        for path in "''${paths[@]}"; do
+          if [ -f "$path/$soname" ]; then
+            check_linkage "$app_loader" "$path/$soname"
+            return
+          fi
+        done
+        echo "$binary cannot find $soname in its RUNPATH" >&2
+        return 1
+      }
+
+      check_runtime_library "$dir/libGLESv2.so" libEGL.so.1
+      check_runtime_library "$dir/yandexmusic" libpulse.so.0
+      check_runtime_library "$dir/yandexmusic" libpipewire-0.3.so.0
+
+      mkdir "$TMPDIR/host-bin"
+      printf '%s\n' '#!${bash}/bin/bash' 'echo "host xdg-open"' > "$TMPDIR/host-bin/xdg-open"
+      chmod +x "$TMPDIR/host-bin/xdg-open"
+      env -i HOME="$TMPDIR" PATH="$TMPDIR/host-bin" ELECTRON_RUN_AS_NODE=1 "${package}/bin/yandex-music" \
+        -e 'console.log(require("node:child_process").execFileSync("xdg-open", ["--version"], {encoding: "utf8"}).trim())' \
+        | grep -Fxq 'host xdg-open'
+      env -i HOME="$TMPDIR" PATH= ELECTRON_RUN_AS_NODE=1 "${package}/bin/yandex-music" \
+        -e 'console.log(require("node:child_process").execFileSync("xdg-open", ["--version"], {encoding: "utf8"}).trim())' \
+        | grep -q '^xdg-open '
       touch "$out"
     '';
 
@@ -92,14 +129,8 @@
     grep -q 'Run this from the yandex-music-flake project root.' wrong-dir.err
 
     project_dir="$(mktemp -d)"
-    mkdir -p "$project_dir/nix"
-    cp ${packageFile} "$project_dir/package.nix"
-    cp ${defaultFile} "$project_dir/default.nix"
-    cp ${flakeFile} "$project_dir/flake.nix"
+    touch "$project_dir/package.nix" "$project_dir/flake.nix"
     cp ${ymInfoFile} "$project_dir/ym_info.json"
-    cp ${./checks.nix} "$project_dir/nix/checks.nix"
-    cp ${./update-app.nix} "$project_dir/nix/update-app.nix"
-    chmod u+w "$project_dir/ym_info.json" "$project_dir/package.nix" "$project_dir/default.nix" "$project_dir/flake.nix" "$project_dir/nix/checks.nix" "$project_dir/nix/update-app.nix"
 
     set +e
     (cd "$project_dir" && ${bash}/bin/bash "$script" not-a-version) 2>bad-ver.err
@@ -116,7 +147,7 @@
       && [ "$1" = "store" ] \
       && [ "$2" = "prefetch-file" ] \
       && [ "$3" = "--json" ]; then
-      printf '%s\n' '{"hash":"sha256-testhash"}'
+      printf '%s\n' "$PREFETCH_JSON"
       printf '%s\n' "$4" > "$TMPDIR/prefetched-url"
       exit 0
     fi
@@ -125,27 +156,29 @@
     EOF
     chmod +x "$mock_bin/nix"
 
-    cat > "$mock_bin/nixfmt" <<'EOF'
-    #!${bash}/bin/bash
-    set -euo pipefail
-    printf '%s\n' "$*" > "$TMPDIR/nixfmt-args"
-    EOF
-    chmod +x "$mock_bin/nixfmt"
-
     (
       cd "$project_dir"
-      PATH="$mock_bin:${jq}/bin:$PATH" ${bash}/bin/bash "$script" 6.7.8
+      export PATH="$mock_bin:${jq}/bin:$PATH"
+      valid='{"hash":"sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}'
+      for invalid in '{}' '{"hash":"sha256-invalid"}' "$valid $valid"; do
+        if PREFETCH_JSON="$invalid" ${bash}/bin/bash "$script" 6.7.8 2>bad-hash.err; then
+          echo 'Invalid hash unexpectedly accepted' >&2
+          exit 1
+        fi
+        grep -q 'Failed to fetch a valid SHA-256 hash' bad-hash.err
+        cmp ${ymInfoFile} ym_info.json
+      done
+      PREFETCH_JSON="$valid" ${bash}/bin/bash "$script" 6.7.8
     )
 
     ${jq}/bin/jq -e \
       '.version == "6.7.8"
         and .deb_name == "Yandex_Music_amd64_6.7.8.deb"
         and .deb_link == "https://desktop.app.music.yandex.net/stable/Yandex_Music_amd64_6.7.8.deb"
-        and .deb_hash == "sha256-testhash"' \
+        and .deb_hash == "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="' \
       "$project_dir/ym_info.json"
 
     grep -q 'Yandex_Music_amd64_6.7.8.deb' "$TMPDIR/prefetched-url"
-    grep -q 'package.nix default.nix flake.nix nix/checks.nix nix/update-app.nix' "$TMPDIR/nixfmt-args"
 
     touch "$out"
   '';

@@ -28,6 +28,8 @@
         };
     in
     {
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt);
+
       overlays.default = final: _prev: {
         yandex-music = final.callPackage ./package.nix { };
       };

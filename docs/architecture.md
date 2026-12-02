@@ -11,8 +11,8 @@ Linux Debian package.
 - `scripts/update-yandex-music.sh` updates `ym_info.json` for a requested
   version.
 - `nix/update-app.nix` builds the update command with `writeShellApplication`.
-- `nix/checks.nix` defines flake checks for package structure and update script
-  behavior.
+- `nix/checks.nix` defines flake checks for runtime linkage, package structure,
+  and update script behavior.
 - `default.nix` supports legacy `nix-build` usage.
 
 ## Package Flow
@@ -23,7 +23,10 @@ Linux Debian package.
 4. The package copies upstream `opt/` and `usr/share/` into `$out`.
 5. `autoPatchelfHook` patches bundled executables and libraries against Nix store dependencies.
 6. The desktop file is patched to run `yandex-music`.
-7. `makeWrapper` exposes `$out/bin/yandex-music` with Wayland/Ozone support when `NIXOS_OZONE_WL` is set.
+7. `makeWrapper` exposes `$out/bin/yandex-music` and adds `xdg-utils` as a
+   fallback on `PATH`. Electron selects Wayland or X11; the wrapper adds
+   Wayland decorations and IME flags only when both `NIXOS_OZONE_WL` and
+   `WAYLAND_DISPLAY` are set and nonempty.
 
 The package does not repack the Windows installer and does not use an archived
 third-party repository.
@@ -39,5 +42,6 @@ third-party repository.
 - `checks.x86_64-linux.package-structure`
 - `checks.x86_64-linux.runtime-linkage`
 - `checks.x86_64-linux.update-script`
+- `formatter.x86_64-linux`
 - `overlays.default`
 - `homeManagerModules.default`

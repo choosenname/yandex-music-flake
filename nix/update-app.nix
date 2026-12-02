@@ -8,7 +8,6 @@ pkgs.writeShellApplication {
   runtimeInputs = [
     pkgs.jq
     pkgs.nix
-    pkgs.nixfmt
   ];
   text = builtins.readFile updateScript;
 }
